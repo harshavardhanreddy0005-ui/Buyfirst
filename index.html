@@ -358,7 +358,7 @@ try{if(CL&&JSON.parse(atob(CLOUD.key.split('.')[1].replace(/-/g,'+').replace(/_/
 const $=i=>document.getElementById(i),v=i=>$(i)?$(i).value.trim():'',
 e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),su=u=>/^(https?:\/\/|data:image\/)/i.test(String(u||''))?e(u):'',
 inr=n=>'₹'+Math.round(n).toLocaleString('en-IN'),off=p=>Math.max(0,Math.round(100-p.price/p.mrp*100)),
-stars=r=>'★'.repeat(Math.round(r))+'☆'.repeat(5-Math.round(r)),hs=s=>btoa(unescape(encodeURIComponent(s))),
+stars=r=>(r=Math.min(5,Math.max(0,Math.round(+r)||0)),'★'.repeat(r)+'☆'.repeat(5-r)),hs=s=>btoa(unescape(encodeURIComponent(s))),
 // Storage adapter: mock (localStorage) now; swap g/s for Supabase / Lovable Cloud calls (tables: products, orders, users)
 DB={g(k,d){try{const x=localStorage.getItem('bf_'+k);return x?JSON.parse(x):d}catch(_){return d}},s(k,x){try{localStorage.setItem('bf_'+k,JSON.stringify(x))}catch(_){typeof tt=='function'&&tt('Storage is full — use fewer or smaller images')}}},
 ST=['Pending','Processing','Shipped','Out for Delivery','Delivered'],TL=['Order Placed','Packed','In Transit','Out for Delivery','Delivered'],PR={BUYFIRST10:.1,INDIA5:.05},
@@ -953,4 +953,4 @@ msgv=()=>{const L=CL?S.ms||[]:DB.g('msg',[]).map((m,i)=>({id:i,n:m.n,e:m.e,m:m.m
 msgd=async id=>{if(CL){try{await api('/rest/v1/messages?id=eq.'+id,{m:'DELETE'});S.ms=S.ms.filter(m=>m.id!=id);main()}catch(x){cerr(x)}}else{const L=DB.g('msg',[]);L.splice(id,1);DB.s('msg',L);main()}};
 S.o.forEach(o=>{if(o.pay=='Cash on Delivery')o.pay='Card'});S.p.forEach(p=>{delete p.cod;if(p.desc)p.desc=p.desc.replace('run COD ads','run profitable ads')});sv();
 CL||(S.c=S.c.filter(c=>S.p.some(p=>p.id==c.id)));const h=location.hash.slice(1);if(['admin','track','checkout'].includes(h))S.R={n:h};else if(/^p\d+$/.test(h))S.R={n:'pdp',a:+h.slice(1)};HS.push(S.R);draw();adload();CL&&cinit();
-</script></body></html>
+</script><script src="buyfirst-chat.js" defer></script></body></html>

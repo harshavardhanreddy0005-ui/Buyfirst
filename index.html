@@ -953,4 +953,4 @@ msgv=()=>{const L=CL?S.ms||[]:DB.g('msg',[]).map((m,i)=>({id:i,n:m.n,e:m.e,m:m.m
 msgd=async id=>{if(CL){try{await api('/rest/v1/messages?id=eq.'+id,{m:'DELETE'});S.ms=S.ms.filter(m=>m.id!=id);main()}catch(x){cerr(x)}}else{const L=DB.g('msg',[]);L.splice(id,1);DB.s('msg',L);main()}};
 S.o.forEach(o=>{if(o.pay=='Cash on Delivery')o.pay='Card'});S.p.forEach(p=>{delete p.cod;if(p.desc)p.desc=p.desc.replace('run COD ads','run profitable ads')});sv();
 CL||(S.c=S.c.filter(c=>S.p.some(p=>p.id==c.id)));const h=location.hash.slice(1);if(['admin','track','checkout'].includes(h))S.R={n:h};else if(/^p\d+$/.test(h))S.R={n:'pdp',a:+h.slice(1)};HS.push(S.R);draw();adload();CL&&cinit();
-</script><script src="buyfirst-chat.js" defer></script></body></html>
+</script><script src="buyfirst-chat.js?v=20261220b" defer></script></body></html>

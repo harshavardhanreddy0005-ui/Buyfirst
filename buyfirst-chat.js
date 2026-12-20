@@ -25,9 +25,7 @@
 
   /* ---------- styles: use the store's own colours so every template matches ---------- */
   var css = '\
-#bfc-launch{position:fixed;right:16px;bottom:20px;z-index:31;width:56px;height:56px;border-radius:50%;border:0;cursor:pointer;display:grid;place-items:center;background:var(--p,#294C3B);color:var(--pt,#fff);box-shadow:var(--sh,0 6px 18px rgba(0,0,0,.25));transition:transform .15s}\
-#bfc-launch:hover{transform:scale(1.06)}#bfc-launch:focus-visible,#bfc-panel button:focus-visible,#bfc-panel textarea:focus-visible{outline:2px solid var(--gold,#B8995A);outline-offset:2px}\
-#bfc-launch svg{width:26px;height:26px}\
+#bfc-panel button:focus-visible,#bfc-panel textarea:focus-visible{outline:2px solid var(--gold,#B8995A);outline-offset:2px}\
 #bfc-panel{position:fixed;right:16px;bottom:88px;z-index:35;width:min(390px,calc(100vw - 24px));height:min(600px,calc(100dvh - 110px));display:none;flex-direction:column;background:var(--c,#fff);color:var(--t,#222);border:1px solid var(--b,#ddd);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.28);overflow:hidden;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}\
 #bfc-panel.on{display:flex}\
 #bfc-panel *{box-sizing:border-box}\
@@ -56,7 +54,7 @@
 .bfc-f button{flex:none;width:44px;height:40px;border:0;border-radius:12px;background:var(--p,#294C3B);color:var(--pt,#fff);cursor:pointer;display:grid;place-items:center}.bfc-f button:disabled{opacity:.5;cursor:default}.bfc-f svg{width:20px;height:20px}\
 .bfc-n{padding:2px 14px 10px;font-size:11px;color:var(--m,#777);background:var(--c,#fff)}\
 @media(max-width:600px){#bfc-panel{right:0;left:0;bottom:0;top:6vh;width:auto;height:auto;border-radius:16px 16px 0 0}}\
-@media(prefers-reduced-motion:reduce){#bfc-launch,.bfc-typing i{transition:none;animation:none}}';
+@media(prefers-reduced-motion:reduce){.bfc-typing i{animation:none}}';
   var style = document.createElement('style'); style.id = 'bfc-css'; style.textContent = css; document.head.appendChild(style);
 
   /* ---------- tiny DOM helper (text only, never innerHTML) ---------- */
@@ -71,7 +69,6 @@
   function inr(n) { var v = Number(n); return '\u20b9' + (isFinite(v) ? v.toLocaleString('en-IN') : '0'); }
 
   /* ---------- build the widget ---------- */
-  var launch = el('button', { id: 'bfc-launch', type: 'button', 'aria-label': 'Chat with our shopping assistant', 'aria-expanded': 'false', 'aria-controls': 'bfc-panel', onclick: function () { toggle(); } }, svg(ICON_CHAT));
   var list = el('div', { class: 'bfc-m', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation' });
   var chips = el('div', { class: 'bfc-chips' });
   var input = el('textarea', { rows: '1', maxlength: String(MAX_LEN), placeholder: 'Ask about a product, payment or refunds\u2026', 'aria-label': 'Your message', onkeydown: function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }, oninput: grow });
@@ -82,18 +79,19 @@
     list, chips,
     el('div', { class: 'bfc-f' }, input, sendBtn),
     el('div', { class: 'bfc-n', text: 'AI assistant, can make mistakes. For an order, use \u201cTrack an order\u201d. Never share passwords or payment details.' }));
-  document.body.appendChild(launch); document.body.appendChild(panel);
+  document.body.appendChild(panel);
 
   function grow() { input.style.height = 'auto'; input.style.height = Math.min(96, input.scrollHeight) + 'px'; }
-  function place() { // keep clear of the store's mobile bottom bar
+  function place() { // keep the panel clear of the store's mobile bottom bar
     var bn = document.getElementById('bnav'), h = 0;
     try { if (bn && getComputedStyle(bn).display !== 'none') h = bn.offsetHeight; } catch (e) {}
-    launch.style.bottom = (h + 16) + 'px'; panel.style.bottom = window.innerWidth <= 600 ? '0px' : (h + 84) + 'px';
+    panel.style.bottom = window.innerWidth <= 600 ? '0px' : (h + 16) + 'px';
   }
-  function visibility() { // hide in the owner's admin screen, which shares this page
+  function visibility() { // close and stay closed in the owner's admin screen, which shares this page
     var hide = false; try { hide = typeof S !== 'undefined' && S && S.R && S.R.n === 'admin'; } catch (e) {}
-    launch.style.display = hide ? 'none' : ''; if (hide && st.open) toggle(false); place();
+    if (hide && st.open) toggle(false); place();
   }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && st.open) toggle(false); });
   setInterval(visibility, 800); addEventListener('resize', place); visibility();
 
   /* ---------- rendering ---------- */
@@ -126,8 +124,11 @@
   }
   function toggle(force) {
     st.open = typeof force === 'boolean' ? force : !st.open;
-    panel.classList.toggle('on', st.open); launch.setAttribute('aria-expanded', String(st.open)); place();
-    if (st.open) { render(); setTimeout(function () { try { input.focus(); } catch (e) {} }, 50); } else { try { launch.focus(); } catch (e) {} }
+    panel.classList.toggle('on', st.open); place(); sync();
+    if (st.open) { render(); setTimeout(function () { try { input.focus(); } catch (e) {} }, 50); }
+  }
+  function sync() { // reflect the open state on the store's own chat buttons
+    var b = document.querySelectorAll('#cb'); for (var i = 0; i < b.length; i++) b[i].setAttribute('aria-expanded', String(st.open));
   }
   function reset() { if (st.busy) return; st.msgs = []; st.sid = st.sid.slice(0, 20) + Math.random().toString(36).slice(2, 10); persist(); render(); }
 
@@ -156,4 +157,5 @@
       .then(function () { clearTimeout(timer); st.busy = false; persist(); render(); if (st.open) { try { input.focus(); } catch (e) {} } });
   }
   render();
+  window.bfChat = { toggle: function (f) { var hide = false; try { hide = typeof S !== 'undefined' && S && S.R && S.R.n === 'admin'; } catch (e) {} toggle(hide ? false : f); }, open: function () { toggle(true); }, close: function () { toggle(false); } };
 })();

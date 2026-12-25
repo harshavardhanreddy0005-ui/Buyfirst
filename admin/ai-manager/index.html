@@ -65,6 +65,17 @@ pre.out{background:#111;border:1px solid var(--line);border-radius:10px;padding:
   nav button{flex:1;justify-content:center;gap:4px;padding:10px 2px;font-size:12px;white-space:nowrap;min-width:0}nav button.on{box-shadow:inset 0 2px var(--gold)}nav .soon{display:none}
   main{padding:14px}header{gap:8px;padding:12px}header .btn{white-space:nowrap;padding:8px 12px;font-size:13px}.who{display:none}.full{display:none}.short{display:inline}.kv{grid-template-columns:1fr}.bubble{max-width:94%}
 }
+.cmdgrid{display:flex;gap:16px;align-items:stretch;flex:1;min-height:0}.cmdgrid .chatbox{flex:1 1 auto!important;min-width:0}
+.voice{width:290px;flex:none;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center;align-self:flex-start}
+.vtop{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%}.vtext{width:100%}.vtitle{display:block;font:400 18px Georgia,serif;margin-bottom:4px}
+.vmic{width:84px;height:84px;border-radius:50%;border:2px solid var(--gold);background:var(--panel2);color:var(--gold2);font-size:32px;cursor:pointer;flex:none}
+.vmic.on{background:var(--gold);color:#1b1608;animation:vpulse 1.4s infinite}.vmic:disabled{opacity:.4;cursor:not-allowed}
+.vstat{min-height:20px;font-size:14px}.vlive{min-height:18px;font-style:italic;word-wrap:break-word}
+.vbtns{justify-content:center}.vtoggle{display:flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}.vmore{width:100%;text-align:left}.vmore summary{cursor:pointer;color:var(--mute);font-size:13px}.vmore label{display:flex;gap:8px;align-items:center;margin-top:8px;justify-content:space-between}
+.voice p{margin:0}.vmore select{background:var(--panel2);color:var(--ivory);border:1px solid var(--line);border-radius:8px;padding:6px}
+@keyframes vpulse{0%{box-shadow:0 0 0 0 rgba(194,161,95,.55)}70%{box-shadow:0 0 0 16px rgba(194,161,95,0)}100%{box-shadow:0 0 0 0 rgba(194,161,95,0)}}
+@media(prefers-reduced-motion:reduce){.vmic.on{animation:none}}
+@media(max-width:860px){.cmdgrid{flex-direction:column}.cmdgrid .chatbox{min-height:480px}.log>.muted{margin-top:12px!important}.voice{width:auto;order:-1;align-self:stretch;padding:12px;gap:8px}.vtop{flex-direction:row;text-align:left}.vtitle{font-size:16px;margin:0}.vmic{width:60px;height:60px;font-size:24px}.vdesc,.vhint{display:none}.vbtns{justify-content:flex-start;width:100%}}
 </style>
 </head>
 <body>
@@ -147,7 +158,10 @@ function shell(content){
   root.replaceChildren(h('div',{class:'app'},hdr,h('div',{class:'shell'},nav,h('main',null,h('div',{class:'wrap'},content)))))}
 function errorBox(e){return h('div',{class:'card'},h('span',{class:'pill bad'},'Problem'),h('p',null,e&&e.message||'Something went wrong.'),e&&e.retry_after?h('p',{class:'muted small'},'Try again in about '+e.retry_after+' seconds.'):null)}
 
+let VSTOP=()=>{};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)VSTOP()});
 async function render(){
+  if(view!=='command'||!S)VSTOP();
   if(!S)return loginView();
   if(!ST){root.replaceChildren(h('div',{class:'login muted',style:'text-align:center'},'Loading…'));
     const j=await refresh().catch(()=>null);if(!S)return loginView();
@@ -166,32 +180,119 @@ function rich(text){const box=[];let list=null;
 /* ---------- Command Center ---------- */
 const IDEAS=['Manage Buyfirst today. Check all customer messages, respond to routine enquiries, identify pending orders, review product listings, check website health and prepare my daily report.','Check website health now.','Which orders need my attention?','Prepare a sales report for the last 30 days.'];
 function vCommand(){
+  VSTOP();
   const log=h('div',{class:'log',id:'log'}),ta=h('textarea',{rows:1,placeholder:'Tell me what to do…',maxlength:4000});
   const send=h('button',{class:'btn solid',id:'sendb'},'Send');
-  const draw=()=>{log.replaceChildren(...(transcript.length?transcript.map(m=>m.role==='user'?h('div',{class:'msg user'},h('div',{class:'bubble'},m.text)):
+  const draw=()=>{log.replaceChildren(...(transcript.length?transcript.map(m=>m.role==='user'?h('div',{class:'msg user'},h('div',{class:'bubble'},m.voice?'🎤 ':'',m.text)):
       h('div',{class:'msg assistant'},h('div',null,
         m.events&&m.events.length?h('div',{class:'chips'},m.events.map(ev=>h('span',{class:'chip '+(!ev.ok?'fail':ev.class==='approval'?'approval':'auto')},ev.tool.replace(/_/g,' ')+(!ev.ok?' · failed':ev.class==='approval'?' · sent for approval':' · done')))):null,
         m.error?errorBox(m.error):h('div',{class:'bubble'},rich(m.text)),
         m.meta?h('div',{class:'muted small',style:'margin:4px 4px 0'},m.meta):null,
         m.events&&m.events.some(e=>e.class==='approval'&&e.ok)?h('div',{style:'margin-top:6px'},h('button',{class:'btn',onclick:()=>{view='approvals';render()}},'Open Approval Center')):null,
         m.events&&m.events.some(e=>e.tool==='draft_customer_response'&&e.ok)?h('div',{style:'margin-top:6px'},h('button',{class:'btn',onclick:()=>{view='drafts';DR=null;render()}},'Open Reply Drafts')):null))):
-      [h('div',{class:'muted',style:'text-align:center;margin-top:8vh'},h('h2',null,'What should I take care of?'),h('p',{class:'sub'},'Give an instruction in plain English. I use real store data and ask before anything that changes prices or publishes products.'))]));log.scrollTop=log.scrollHeight};
-  const run=async text=>{text=text.trim();if(!text||busy)return;busy=true;send.disabled=true;ta.value='';
-    transcript.push({role:'user',text});transcript.push({role:'assistant',text:'Working on it…',pending:true});draw();
+      [h('div',{class:'muted',style:'text-align:center;margin-top:8vh'},h('h2',null,'What should I take care of?'),h('p',{class:'sub'},'Give an instruction in plain English. I use real store data and ask before anything that changes prices or publishes products.'))]));log.scrollTop=transcript.length?log.scrollHeight:0};
+  const VOICE_HINT='[Voice conversation: the owner is speaking and your reply will be read aloud. Reply in the language the owner spoke. Use short, natural spoken sentences with the key number first. No tables, markdown symbols, emoji or web addresses. Say money as rupees. If something needs the owner’s approval, say it was sent to the Approval Center. Never ask the owner to say approve.]\n';
+  const run=async(text,opts)=>{opts=opts||{};text=text.trim();if(!text||busy)return;busy=true;send.disabled=true;ta.value='';
+    transcript.push({role:'user',text,voice:!!opts.voice});transcript.push({role:'assistant',text:'Working on it…',pending:true});draw();
     const t0=Date.now(),tick=setInterval(()=>{const m=transcript[transcript.length-1];if(m&&m.pending){m.text='Working on it… '+Math.round((Date.now()-t0)/1000)+'s';draw()}},1000);
-    const j=await api({action:'chat',message:text,conversation_id:conv}).catch(()=>null);clearInterval(tick);
-    transcript.pop();busy=false;send.disabled=false;if(!j){return}
+    const j=await api({action:'chat',message:(opts.voice?VOICE_HINT:'')+(opts.send||text),conversation_id:conv}).catch(()=>null);clearInterval(tick);
+    transcript.pop();busy=false;send.disabled=false;if(!j){return null}
     if(j.conversation_id)conv=j.conversation_id;
     if(j.ok)transcript.push({role:'assistant',text:j.reply,events:j.events,meta:j.model+' · '+j.usage.total+' tokens · '+j.steps+' step'+(j.steps>1?'s':'')});
     else transcript.push({role:'assistant',error:j.error,events:j.events});
-    draw();refresh().then(()=>{if(view==='command'){const n=document.querySelector('nav');if(n)updateBadge()}})};
+    draw();refresh().then(()=>{if(view==='command'){const n=document.querySelector('nav');if(n)updateBadge()}});return j};
   send.onclick=()=>run(ta.value);
   ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();run(ta.value)}});
   ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(160,ta.scrollHeight)+'px'});
+  /* ---------- Voice agent: speaks with the same manager (same live data, same tools, same approval rules) ---------- */
+  const voice=(()=>{
+    const SRC=window.SpeechRecognition||window.webkitSpeechRecognition,TTS='speechSynthesis' in window?window.speechSynthesis:null;
+    let VP={};try{VP=JSON.parse(localStorage.getItem('bfai_voice')||'{}')||{}}catch(_){}
+    const st={mode:'idle',hands:false,lang:VP.lang||'en-IN',rate:+VP.rate||1,rec:null,err:null,cancelled:false,fails:0,seq:0};
+    const savePrefs=()=>{try{localStorage.setItem('bfai_voice',JSON.stringify({lang:st.lang,rate:st.rate}))}catch(_){}};
+    const status=h('div',{class:'vstat',role:'status','aria-live':'polite'}),live=h('div',{class:'vlive muted small'});
+    const mic=h('button',{class:'vmic',type:'button','aria-label':'Talk to the manager'},'🎙️');
+    const say=t=>{status.textContent=t};
+    const LABEL={idle:'Tap the mic and tell me what to do.',listening:'Listening…',thinking:'Working on it…',speaking:'Speaking… tap the mic to stop.'};
+    const setMode=m=>{st.mode=m;say(LABEL[m]);mic.classList.toggle('on',m==='listening'||m==='speaking');mic.disabled=m==='thinking'||(!SRC&&m==='idle');mic.setAttribute('aria-label',m==='listening'?'Stop listening':m==='speaking'?'Stop speaking':'Talk to the manager')};
+    const cancelSpeech=()=>{st.seq++;try{TTS&&TTS.cancel()}catch(_){}};
+    const clean=t=>String(t||'').replace(/```[\s\S]*?```/g,' ').replace(/https?:\/\/\S+/g,' link ').replace(/\*\*|__|`|^#+\s*/gm,'').replace(/^\s*[-*•]\s+/gm,'').replace(/₹\s?([\d,]+(?:\.\d+)?)/g,'$1 rupees').replace(/\p{Extended_Pictographic}/gu,'').replace(/\s*\n+\s*/g,'. ').replace(/\.(\s*\.)+/g,'.').replace(/\s{2,}/g,' ').trim();
+    const chunk=t=>{const out=[];let cur='';for(const s of t.split(/(?<=[.!?।])\s+/)){if((cur+' '+s).length>180&&cur){out.push(cur);cur=s}else cur=cur?cur+' '+s:s}if(cur)out.push(cur);return out};
+    const pickVoice=()=>{try{const vs=TTS.getVoices()||[],l=st.lang.toLowerCase(),p=l.split('-')[0];return vs.find(v=>v.lang.toLowerCase()===l&&v.localService)||vs.find(v=>v.lang.toLowerCase()===l)||vs.find(v=>v.lang.toLowerCase().startsWith(p)&&v.localService)||vs.find(v=>v.lang.toLowerCase().startsWith(p))||null}catch(_){return null}};
+    const after=()=>{if(st.hands)setTimeout(()=>{if(st.hands&&st.mode!=='listening'&&!busy)listen()},350);else setMode('idle')};
+    function speak(text,resume){
+      const t=clean(text);if(!TTS||!t){after();return}
+      cancelSpeech();const my=st.seq;setMode('speaking');const parts=chunk(t),v=pickVoice();
+      parts.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang=st.lang;u.rate=st.rate;if(v)u.voice=v;
+        if(i===parts.length-1){const done=()=>{if(st.seq===my){resume===false?setMode('idle'):after()}};u.onend=done;u.onerror=done}
+        TTS.speak(u)});
+    }
+    function stopListening(){st.cancelled=true;try{st.rec&&st.rec.abort()}catch(_){}}
+    function listen(){
+      if(!SRC){say('Voice input is not supported in this browser. Use Chrome, Edge or Safari — you can still type.');return}
+      if(busy){speak('One moment, I am still working on your last request.',false);return}
+      cancelSpeech();try{TTS&&TTS.speak(new SpeechSynthesisUtterance(''))}catch(_){}
+      const rec=new SRC();rec.lang=st.lang;rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+      let finalText='';st.err=null;st.cancelled=false;st.rec=rec;
+      rec.onstart=()=>setMode('listening');
+      rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)finalText+=r[0].transcript;else interim+=r[0].transcript}live.textContent=(finalText+interim).trim()};
+      rec.onerror=e=>{st.err=e.error};
+      rec.onend=()=>{if(st.rec===rec)st.rec=null;const said=finalText.trim();live.textContent='';
+        if(st.cancelled){setMode('idle');return}
+        if(st.err==='not-allowed'||st.err==='service-not-allowed'){st.hands=false;syncHands();setMode('idle');say('Microphone access is blocked. Allow it in this site’s browser settings, then tap the mic.');return}
+        if(st.err==='audio-capture'){st.hands=false;syncHands();setMode('idle');say('No microphone was found.');return}
+        if(st.err==='network'){st.hands=false;syncHands();setMode('idle');say('Voice recognition could not reach your browser’s speech service. Check your connection and try again.');return}
+        if(said){st.fails=0;handle(said);return}
+        if(st.hands&&++st.fails<3){setTimeout(()=>{if(st.hands&&st.mode!=='speaking'&&!busy)listen()},300);return}
+        st.hands=false;syncHands();setMode('idle');say('I did not hear anything. Tap the mic and try again.')};
+      try{rec.start()}catch(_){setMode('idle')}
+    }
+    function handle(said){
+      const t=said.toLowerCase().replace(/[.!?,]/g,'').trim();
+      if(/^(stop|stop talking|be quiet|quiet|cancel|never ?mind)$/.test(t)){cancelSpeech();setMode('idle');return}
+      if(/^(stop listening|goodbye|bye|exit voice|turn off voice|that'?s all|that is all)$/.test(t)){st.hands=false;syncHands();speak('Okay. Tap the mic whenever you need me.',false);return}
+      ask(said)}
+    async function ask(text,opts){
+      if(busy){speak('One moment, I am still working on your last request.',false);return}
+      setMode('thinking');
+      const j=await run(text,Object.assign({voice:true},opts||{}));
+      if(!j){speak('Sorry, I could not reach the manager. Please try again.',false);return}
+      if(!j.ok){const e=j.error||{};speak(e.code==='rate_limited'?'I am being rate limited right now. Please wait a moment and try again.':'Sorry, something went wrong. '+String(e.message||'').slice(0,160),false);return}
+      let out=j.reply||'';const ev=j.events||[];
+      if(ev.some(x=>x.class==='approval'&&x.ok))out+=' I have sent that for your approval in the Approval Center. I cannot approve it myself.';
+      if(ev.some(x=>x.tool==='draft_customer_response'&&x.ok))out+=' I saved a reply draft in Reply Drafts. Nothing has been sent to the customer.';
+      speak(out)}
+    mic.onclick=()=>{
+      if(!SRC){say('Voice input is not supported in this browser. Use Chrome, Edge or Safari — you can still type.');return}
+      if(st.mode==='listening'){stopListening();return}
+      if(st.mode==='speaking'){cancelSpeech();setMode('idle');return}
+      listen()};
+    const hands=h('input',{type:'checkbox',id:'vhands'});
+    function syncHands(){hands.checked=st.hands}
+    hands.onchange=()=>{st.hands=hands.checked;if(st.hands&&st.mode==='idle')listen();if(!st.hands&&st.mode==='listening')stopListening()};
+    const brief=h('button',{class:'btn',type:'button'},'Store briefing');
+    brief.onclick=()=>{cancelSpeech();ask('Give me a store briefing',{send:'Give me a short spoken briefing about the store right now: how many orders are waiting for me, revenue today and over the last 7 days, customer enquiries that need a reply, approvals waiting for me, and whether the website is healthy. Use real data from your tools.'})};
+    const lang=h('select',{'aria-label':'Voice language'},[['en-IN','English (India)'],['en-US','English (US)'],['hi-IN','Hindi'],['te-IN','Telugu']].map(([v,l])=>h('option',{value:v,selected:v===st.lang},l)));
+    lang.onchange=()=>{st.lang=lang.value;savePrefs()};
+    const rate=h('input',{type:'range',min:'0.7',max:'1.4',step:'0.1',value:String(st.rate),'aria-label':'Speaking speed'});
+    rate.oninput=()=>{st.rate=+rate.value;savePrefs()};
+    setMode('idle');
+    if(!SRC)say('Voice input is not supported in this browser. Use Chrome, Edge or Safari — you can still type.');
+    else if(!TTS)say('This browser cannot speak replies, but I will still listen and show them.');
+    const panel=h('aside',{class:'voice',id:'voicepanel'},
+      h('div',{class:'vtop'},mic,h('div',{class:'vtext'},h('b',{class:'vtitle'},'Voice agent'),status,live)),
+      h('p',{class:'muted small vdesc'},'Talk to your manager. It uses the same live store data and the same approval rules as the chat.'),
+      h('div',{class:'row vbtns'},brief,h('label',{class:'vtoggle'},hands,' Hands-free')),
+      h('p',{class:'muted small vhint'},'Try: “How many orders are pending?” · “What was my revenue this week?” · “Any customer messages?”'),
+      h('details',{class:'vmore'},h('summary',null,'Voice settings'),h('label',{class:'small muted'},'Language ',lang),h('label',{class:'small muted'},'Speed ',rate),
+        h('p',{class:'muted small'},'Your browser does the speech recognition; Chrome and Edge send the audio to their speech service. Say “stop” to silence me, or “goodbye” to end hands-free.')));
+    return {panel,stop(){st.hands=false;st.cancelled=true;try{st.rec&&st.rec.abort()}catch(_){}cancelSpeech()}};
+  })();
+  VSTOP=voice.stop;
   const sg=h('div',{class:'sugg'},transcript.length?null:IDEAS.map(t=>h('button',{onclick:()=>run(t)},t.length>70?t.slice(0,67)+'…':t)));
   shell([h('div',{class:'row'},h('div',{class:'sp'},h('h2',null,'AI Command Center'),h('p',{class:'sub'},'Gemini with live access to your Buyfirst data.')),h('button',{class:'btn ghost',onclick:()=>{transcript.length=0;conv=null;render()}},'New conversation')),
     !ST.gemini.key_configured?h('div',{class:'card'},h('span',{class:'pill warn'},'Setup needed'),h('p',null,'The Gemini API key has not been added to Supabase yet. Open Settings and run the connection test once it is added.')):null,
-    h('div',{class:'chatbox'},log,sg,h('div',{class:'composer'},ta,send))]);draw()}
+    h('div',{class:'cmdgrid'},h('div',{class:'chatbox'},log,sg,h('div',{class:'composer'},ta,send)),voice.panel)]);draw()}
 function updateBadge(){const n=ST.approvals.pending.length,b=document.querySelectorAll('nav button')[1];if(!b)return;const old=b.querySelector('.n');if(old)old.remove();if(n)b.append(h('span',{class:'n'},n))}
 
 /* ---------- Approval Center ---------- */

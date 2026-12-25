@@ -71,6 +71,7 @@ pre.out{background:#111;border:1px solid var(--line);border-radius:10px;padding:
 .vmic{width:84px;height:84px;border-radius:50%;border:2px solid var(--gold);background:var(--panel2);color:var(--gold2);font-size:32px;cursor:pointer;flex:none}
 .vmic.on{background:var(--gold);color:#1b1608;animation:vpulse 1.4s infinite}.vmic:disabled{opacity:.4;cursor:not-allowed}
 .vstat{min-height:20px;font-size:14px}.vlive{min-height:18px;font-style:italic;word-wrap:break-word}
+.vquick{display:flex;gap:10px;width:100%;justify-content:center}.vquick label{display:flex;flex-direction:column;gap:4px;align-items:flex-start;flex:1;text-align:left}.vquick select,.vmore select{background:var(--panel2);color:var(--ivory);border:1px solid var(--line);border-radius:8px;padding:7px;width:100%}.vmore label{flex-wrap:wrap}.vmore label.vcheck{justify-content:flex-start}.vmore input[type=range]{flex:1;min-width:120px}
 .vbtns{justify-content:center}.vtoggle{display:flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}.vmore{width:100%;text-align:left}.vmore summary{cursor:pointer;color:var(--mute);font-size:13px}.vmore label{display:flex;gap:8px;align-items:center;margin-top:8px;justify-content:space-between}
 .voice p{margin:0}.vmore select{background:var(--panel2);color:var(--ivory);border:1px solid var(--line);border-radius:8px;padding:6px}
 @keyframes vpulse{0%{box-shadow:0 0 0 0 rgba(194,161,95,.55)}70%{box-shadow:0 0 0 16px rgba(194,161,95,0)}100%{box-shadow:0 0 0 0 rgba(194,161,95,0)}}
@@ -208,45 +209,90 @@ function vCommand(){
   const voice=(()=>{
     const SRC=window.SpeechRecognition||window.webkitSpeechRecognition,TTS='speechSynthesis' in window?window.speechSynthesis:null;
     let VP={};try{VP=JSON.parse(localStorage.getItem('bfai_voice')||'{}')||{}}catch(_){}
-    const st={mode:'idle',hands:false,lang:VP.lang||'en-IN',rate:+VP.rate||1,rec:null,err:null,cancelled:false,fails:0,seq:0};
-    const savePrefs=()=>{try{localStorage.setItem('bfai_voice',JSON.stringify({lang:st.lang,rate:st.rate}))}catch(_){}};
+    const st={mode:'idle',hands:false,lang:VP.lang||'en-IN',rate:+VP.rate||1,gender:VP.gender||'auto',tone:VP.tone||'normal',vname:VP.vname||'',pause:+VP.pause||2500,noise:VP.noise!==false,
+      rec:null,utt:null,err:null,cancelled:false,fails:0,seq:0,lastSpoken:''};
+    const savePrefs=()=>{try{localStorage.setItem('bfai_voice',JSON.stringify({lang:st.lang,rate:st.rate,gender:st.gender,tone:st.tone,vname:st.vname,pause:st.pause,noise:st.noise}))}catch(_){}};
     const status=h('div',{class:'vstat',role:'status','aria-live':'polite'}),live=h('div',{class:'vlive muted small'});
     const mic=h('button',{class:'vmic',type:'button','aria-label':'Talk to the manager'},'🎙️');
-    const say=t=>{status.textContent=t};
+    const say=t=>{if(status.textContent!==t)status.textContent=t};
+    const NOSR='Voice input is not supported in this browser. Use Chrome, Edge or Safari — you can still type.';
     const LABEL={idle:'Tap the mic and tell me what to do.',listening:'Listening…',thinking:'Working on it…',speaking:'Speaking… tap the mic to stop.'};
-    const setMode=m=>{st.mode=m;say(LABEL[m]);mic.classList.toggle('on',m==='listening'||m==='speaking');mic.disabled=m==='thinking'||(!SRC&&m==='idle');mic.setAttribute('aria-label',m==='listening'?'Stop listening':m==='speaking'?'Stop speaking':'Talk to the manager')};
+    const setMode=m=>{st.mode=m;say(LABEL[m]);mic.classList.toggle('on',m==='listening'||m==='speaking');mic.disabled=m==='thinking'||(!SRC&&m==='idle');mic.setAttribute('aria-label',m==='listening'?'Done speaking':m==='speaking'?'Stop speaking':'Talk to the manager')};
     const cancelSpeech=()=>{st.seq++;try{TTS&&TTS.cancel()}catch(_){}};
     const clean=t=>String(t||'').replace(/```[\s\S]*?```/g,' ').replace(/https?:\/\/\S+/g,' link ').replace(/\*\*|__|`|^#+\s*/gm,'').replace(/^\s*[-*•]\s+/gm,'').replace(/₹\s?([\d,]+(?:\.\d+)?)/g,'$1 rupees').replace(/\p{Extended_Pictographic}/gu,'').replace(/\s*\n+\s*/g,'. ').replace(/\.(\s*\.)+/g,'.').replace(/\s{2,}/g,' ').trim();
     const chunk=t=>{const out=[];let cur='';for(const s of t.split(/(?<=[.!?।])\s+/)){if((cur+' '+s).length>180&&cur){out.push(cur);cur=s}else cur=cur?cur+' '+s:s}if(cur)out.push(cur);return out};
-    const pickVoice=()=>{try{const vs=TTS.getVoices()||[],l=st.lang.toLowerCase(),p=l.split('-')[0];return vs.find(v=>v.lang.toLowerCase()===l&&v.localService)||vs.find(v=>v.lang.toLowerCase()===l)||vs.find(v=>v.lang.toLowerCase().startsWith(p)&&v.localService)||vs.find(v=>v.lang.toLowerCase().startsWith(p))||null}catch(_){return null}};
-    const after=()=>{if(st.hands)setTimeout(()=>{if(st.hands&&st.mode!=='listening'&&!busy)listen()},350);else setMode('idle')};
+    const words=t=>String(t).toLowerCase().replace(/[.!?,;:"“”']/g,' ').split(/\s+/).filter(Boolean);
+
+    /* ----- choosing how the agent sounds ----- */
+    const allVoices=()=>{try{return TTS?(TTS.getVoices()||[]):[]}catch(_){return[]}};
+    const vlang=v=>String(v.lang||'').toLowerCase().replace('_','-');
+    const langVoices=()=>{const l=st.lang.toLowerCase(),p=l.split('-')[0],vs=allVoices(),ex=vs.filter(v=>vlang(v)===l);return ex.concat(vs.filter(v=>vlang(v).startsWith(p)&&!ex.includes(v)))};
+    const FEM=/zira|samantha|heera|priya|veena|raveena|kalpana|neerja|swara|aria|jenny|karen|moira|tessa|fiona|victoria|lekha|shruti|susan|hazel|libby|sonia|natasha|catherine|kate|serena|allison|ava\b|joanna|kendra|kimberly|salli|ivy|emma|amy|zoe|nicky|siri|anu\b|pallavi|mounika|neha|ananya/i;
+    const MAL=/\bdavid\b|\bmark\b|\balex\b|daniel|ravi\b|hemant|prabhat|rishi|\bguy\b|christopher|\bfred\b|\btom\b|oliver|aaron|george|james|ryan|liam|\beric\b|brian|matthew|arthur|madhur|mohan|shruti_m|\bjorge\b|\bdiego\b/i;
+    const guess=v=>/female|woman/i.test(v.name)?'f':/\bmale\b|\bman\b/i.test(v.name)?'m':FEM.test(v.name)?'f':MAL.test(v.name)?'m':null;
+    const best=a=>a.find(v=>v.localService)||a[0]||null;
+    function resolveVoice(){
+      if(st.vname){const v=allVoices().find(x=>x.name===st.vname);if(v)return{voice:v,fb:null}}
+      const lv=langVoices();
+      if(st.gender!=='auto'){const g=st.gender==='woman'?'f':'m',c=lv.filter(v=>guess(v)===g);if(c.length)return{voice:best(c),fb:null};return{voice:best(lv),fb:g}}
+      return{voice:best(lv),fb:null}}
+    const TONES={soft:{rate:.92,pitch:1.05,vol:.8},normal:{rate:1,pitch:1,vol:1},strong:{rate:1.06,pitch:.82,vol:1}};
+    const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+
+    const after=()=>{if(st.hands)setTimeout(()=>{if(st.hands&&st.mode!=='listening'&&!busy)listen()},700);else setMode('idle')};
     function speak(text,resume){
       const t=clean(text);if(!TTS||!t){after();return}
-      cancelSpeech();const my=st.seq;setMode('speaking');const parts=chunk(t),v=pickVoice();
-      parts.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang=st.lang;u.rate=st.rate;if(v)u.voice=v;
+      cancelSpeech();const my=st.seq;st.lastSpoken=t;setMode('speaking');
+      const parts=chunk(t),{voice:v,fb}=resolveVoice(),T=TONES[st.tone]||TONES.normal;
+      parts.forEach((p,i)=>{const u=new SpeechSynthesisUtterance(p);u.lang=st.lang;if(v)u.voice=v;
+        u.rate=clamp(st.rate*T.rate,.5,2);u.pitch=clamp(T.pitch*(fb==='f'?1.25:fb==='m'?.75:1),0,2);u.volume=T.vol;
         if(i===parts.length-1){const done=()=>{if(st.seq===my){resume===false?setMode('idle'):after()}};u.onend=done;u.onerror=done}
         TTS.speak(u)});
     }
-    function stopListening(){st.cancelled=true;try{st.rec&&st.rec.abort()}catch(_){}}
+
+    /* ----- listening: keeps going through pauses, and only ends after a real silence ----- */
+    const FILLER=/^(?:(?:uh+|um+|hm+|mm+|ah+|oh+|huh|eh|er|a|the|and|so|okay|ok)\s*)+$/i;
+    const SINGLE=/^(stop|cancel|goodbye|bye|quiet|yes|no|orders|revenue|messages|briefing|help|status|sales)$/i;
+    function isNoise(text,conf){
+      const t=text.toLowerCase().replace(/[.!?,;:]/g,'').trim();if(!t)return true;if(FILLER.test(t))return true;if(!st.noise)return false;
+      const w=t.split(/\s+/);if(w.length<2&&!SINGLE.test(t)&&!(/^(hi|te)/.test(st.lang)&&t.length>=4))return true;
+      return !!(conf&&conf>0&&conf<.4)}
+    function isEcho(text){const said=words(text),prev=new Set(words(st.lastSpoken));return said.length>=3&&prev.size>0&&said.filter(w=>prev.has(w)).length/said.length>=.75}
+    const liveText=()=>{const u=st.utt;return u?((u.buf+' '+u.f+' '+u.i).replace(/\s+/g,' ').trim()):''};
+    function armTimer(){const u=st.utt;if(!u)return;clearTimeout(u.timer);u.timer=setTimeout(finishNow,st.pause)}
+    function finishNow(){const u=st.utt;if(!u)return;u.finishing=true;clearTimeout(u.timer);if(st.rec){try{st.rec.stop()}catch(_){complete()}}else complete()}
+    function stopListening(){st.cancelled=true;if(st.utt)clearTimeout(st.utt.timer);try{st.rec&&st.rec.abort()}catch(_){}}
     function listen(){
-      if(!SRC){say('Voice input is not supported in this browser. Use Chrome, Edge or Safari — you can still type.');return}
+      if(!SRC){say(NOSR);return}
       if(busy){speak('One moment, I am still working on your last request.',false);return}
       cancelSpeech();try{TTS&&TTS.speak(new SpeechSynthesisUtterance(''))}catch(_){}
-      const rec=new SRC();rec.lang=st.lang;rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
-      let finalText='';st.err=null;st.cancelled=false;st.rec=rec;
+      st.utt={buf:'',f:'',i:'',conf:[],all:[],restarts:0,timer:null,finishing:false,start:Date.now()};st.err=null;st.cancelled=false;session()}
+    function session(){
+      const u=st.utt,rec=new SRC();rec.lang=st.lang;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;st.rec=rec;u.f='';u.i='';u.conf=[];
       rec.onstart=()=>setMode('listening');
-      rec.onresult=e=>{let interim='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)finalText+=r[0].transcript;else interim+=r[0].transcript}live.textContent=(finalText+interim).trim()};
+      rec.onresult=e=>{let f='',i='';const cs=[];
+        for(let k=0;k<e.results.length;k++){const r=e.results[k],t=String((r[0]&&r[0].transcript)||'').trim();if(!t)continue;
+          if(r.isFinal){f=f&&t.toLowerCase().startsWith(f.toLowerCase())?t:(f?f+' ':'')+t;if(r[0].confidence)cs.push(r[0].confidence)}else i+=(i?' ':'')+t}
+        u.f=f;u.i=i;u.conf=cs;live.textContent=liveText();if(liveText())say('Listening… tap the mic when you are done.');armTimer()};
       rec.onerror=e=>{st.err=e.error};
-      rec.onend=()=>{if(st.rec===rec)st.rec=null;const said=finalText.trim();live.textContent='';
-        if(st.cancelled){setMode('idle');return}
-        if(st.err==='not-allowed'||st.err==='service-not-allowed'){st.hands=false;syncHands();setMode('idle');say('Microphone access is blocked. Allow it in this site’s browser settings, then tap the mic.');return}
-        if(st.err==='audio-capture'){st.hands=false;syncHands();setMode('idle');say('No microphone was found.');return}
-        if(st.err==='network'){st.hands=false;syncHands();setMode('idle');say('Voice recognition could not reach your browser’s speech service. Check your connection and try again.');return}
-        if(said){st.fails=0;handle(said);return}
-        if(st.hands&&++st.fails<3){setTimeout(()=>{if(st.hands&&st.mode!=='speaking'&&!busy)listen()},300);return}
-        st.hands=false;syncHands();setMode('idle');say('I did not hear anything. Tap the mic and try again.')};
+      rec.onend=()=>{if(st.rec===rec)st.rec=null;const u=st.utt;if(!u)return;
+        if(st.cancelled){clearTimeout(u.timer);st.utt=null;live.textContent='';setMode('idle');return}
+        const fatal=m=>{clearTimeout(u.timer);st.utt=null;live.textContent='';st.hands=false;syncHands();setMode('idle');say(m)};
+        if(st.err==='not-allowed'||st.err==='service-not-allowed')return fatal('Microphone access is blocked. Allow it in this site’s browser settings, then tap the mic.');
+        if(st.err==='audio-capture')return fatal('No microphone was found.');
+        if(st.err==='network')return fatal('Voice recognition could not reach your browser’s speech service. Check your connection and try again.');
+        const text=liveText();
+        if(!u.finishing&&text&&u.restarts<6&&Date.now()-u.start<90000){u.all=u.all.concat(u.conf);u.buf=text;u.restarts++;st.err=null;try{session();return}catch(_){}}
+        complete()};
       try{rec.start()}catch(_){setMode('idle')}
     }
+    function complete(){
+      const u=st.utt;if(!u)return;clearTimeout(u.timer);const text=liveText(),cs=u.all.concat(u.conf),avg=cs.length?cs.reduce((a,b)=>a+b,0)/cs.length:0;
+      st.utt=null;live.textContent='';
+      if(!text||isNoise(text,avg)||isEcho(text)){
+        if(st.hands&&++st.fails<4){setTimeout(()=>{if(st.hands&&st.mode!=='speaking'&&!busy)listen()},300);return}
+        st.hands=false;syncHands();setMode('idle');say(text?'That sounded like background noise, so I ignored it. Tap the mic and try again.':'I did not hear anything. Tap the mic and try again.');return}
+      st.fails=0;handle(text)}
     function handle(said){
       const t=said.toLowerCase().replace(/[.!?,]/g,'').trim();
       if(/^(stop|stop talking|be quiet|quiet|cancel|never ?mind)$/.test(t)){cancelSpeech();setMode('idle');return}
@@ -263,30 +309,50 @@ function vCommand(){
       if(ev.some(x=>x.tool==='draft_customer_response'&&x.ok))out+=' I saved a reply draft in Reply Drafts. Nothing has been sent to the customer.';
       speak(out)}
     mic.onclick=()=>{
-      if(!SRC){say('Voice input is not supported in this browser. Use Chrome, Edge or Safari — you can still type.');return}
-      if(st.mode==='listening'){stopListening();return}
+      if(!SRC){say(NOSR);return}
+      if(st.mode==='listening'){if(liveText())finishNow();else stopListening();return}
       if(st.mode==='speaking'){cancelSpeech();setMode('idle');return}
       listen()};
+
+    /* ----- panel ----- */
     const hands=h('input',{type:'checkbox',id:'vhands'});
     function syncHands(){hands.checked=st.hands}
     hands.onchange=()=>{st.hands=hands.checked;if(st.hands&&st.mode==='idle')listen();if(!st.hands&&st.mode==='listening')stopListening()};
     const brief=h('button',{class:'btn',type:'button'},'Store briefing');
     brief.onclick=()=>{cancelSpeech();ask('Give me a store briefing',{send:'Give me a short spoken briefing about the store right now: how many orders are waiting for me, revenue today and over the last 7 days, customer enquiries that need a reply, approvals waiting for me, and whether the website is healthy. Use real data from your tools.'})};
-    const lang=h('select',{'aria-label':'Voice language'},[['en-IN','English (India)'],['en-US','English (US)'],['hi-IN','Hindi'],['te-IN','Telugu']].map(([v,l])=>h('option',{value:v,selected:v===st.lang},l)));
-    lang.onchange=()=>{st.lang=lang.value;savePrefs()};
-    const rate=h('input',{type:'range',min:'0.7',max:'1.4',step:'0.1',value:String(st.rate),'aria-label':'Speaking speed'});
+    const sel=(id,label,opts,val,on)=>{const s=h('select',{id,'aria-label':label},opts.map(([v,l])=>h('option',{value:v,selected:v===val},l)));s.onchange=()=>{on(s.value);savePrefs()};return s};
+    const gender=sel('vgender','Voice type',[['auto','Automatic'],['woman','Woman’s voice'],['man','Man’s voice']],st.gender,v=>{st.gender=v});
+    const tone=sel('vtone','Voice tone',[['soft','Soft'],['normal','Normal'],['strong','Strong']],st.tone,v=>{st.tone=v});
+    const voiceSel=h('select',{id:'vname','aria-label':'Specific voice'});
+    const fillVoices=()=>{const lv=langVoices();voiceSel.replaceChildren(h('option',{value:''},'Automatic'),...lv.map(v=>h('option',{value:v.name,selected:v.name===st.vname},v.name+(guess(v)==='f'?' · woman':guess(v)==='m'?' · man':''))));if(st.vname&&!lv.some(v=>v.name===st.vname))st.vname=''};
+    voiceSel.onchange=()=>{st.vname=voiceSel.value;savePrefs()};
+    try{TTS&&TTS.addEventListener&&TTS.addEventListener('voiceschanged',fillVoices)}catch(_){}
+    fillVoices();
+    const lang=sel('vlang','Language',[['en-IN','English (India)'],['en-US','English (US)'],['hi-IN','Hindi'],['te-IN','Telugu']],st.lang,v=>{st.lang=v;st.vname='';fillVoices()});
+    const rate=h('input',{type:'range',id:'vrate',min:'0.7',max:'1.4',step:'0.1',value:String(st.rate),'aria-label':'Speaking speed'});
     rate.oninput=()=>{st.rate=+rate.value;savePrefs()};
+    const pause=sel('vpause','How long I wait after you stop talking',[['1500','Short (1.5 s)'],['2500','Normal (2.5 s)'],['4000','Long (4 s)']],String(st.pause),v=>{st.pause=+v});
+    const noise=h('input',{type:'checkbox',id:'vnoise',checked:st.noise});
+    noise.onchange=()=>{st.noise=noise.checked;savePrefs()};
+    const SAMPLE={en:'Hello, I am your Buyfirst manager. This is how I sound.',hi:'नमस्ते, मैं आपका Buyfirst मैनेजर हूँ।',te:'నమస్కారం, నేను మీ Buyfirst మేనేజర్‌ని.'};
+    const test=h('button',{class:'btn ghost',type:'button',id:'vtest'},'Test voice');
+    test.onclick=()=>{if(!TTS){say('This browser cannot speak replies.');return}if(st.mode==='listening')stopListening();speak(SAMPLE[st.lang.split('-')[0]]||SAMPLE.en,false)};
     setMode('idle');
-    if(!SRC)say('Voice input is not supported in this browser. Use Chrome, Edge or Safari — you can still type.');
-    else if(!TTS)say('This browser cannot speak replies, but I will still listen and show them.');
+    if(!SRC)say(NOSR);else if(!TTS)say('This browser cannot speak replies, but I will still listen and show them.');
+    const lab=(t,el)=>h('label',{class:'small muted'},t,el);
     const panel=h('aside',{class:'voice',id:'voicepanel'},
       h('div',{class:'vtop'},mic,h('div',{class:'vtext'},h('b',{class:'vtitle'},'Voice agent'),status,live)),
       h('p',{class:'muted small vdesc'},'Talk to your manager. It uses the same live store data and the same approval rules as the chat.'),
       h('div',{class:'row vbtns'},brief,h('label',{class:'vtoggle'},hands,' Hands-free')),
+      h('div',{class:'vquick'},lab('Voice',gender),lab('Tone',tone)),
       h('p',{class:'muted small vhint'},'Try: “How many orders are pending?” · “What was my revenue this week?” · “Any customer messages?”'),
-      h('details',{class:'vmore'},h('summary',null,'Voice settings'),h('label',{class:'small muted'},'Language ',lang),h('label',{class:'small muted'},'Speed ',rate),
-        h('p',{class:'muted small'},'Your browser does the speech recognition; Chrome and Edge send the audio to their speech service. Say “stop” to silence me, or “goodbye” to end hands-free.')));
-    return {panel,stop(){st.hands=false;st.cancelled=true;try{st.rec&&st.rec.abort()}catch(_){}cancelSpeech()}};
+      h('details',{class:'vmore'},h('summary',null,'Voice settings'),
+        lab('Language ',lang),lab('Specific voice ',voiceSel),lab('Speed ',rate),lab('Wait after I stop ',pause),
+        h('label',{class:'small muted vcheck'},noise,' Ignore background noise'),
+        h('div',{class:'row',style:'margin-top:8px'},test),
+        h('p',{class:'muted small'},'Available voices depend on your device. If it has no voice matching your choice, I adjust the pitch instead (some voices ignore that). Say “stop” to silence me, “goodbye” to end hands-free, or tap the mic when you are done speaking.'),
+        h('p',{class:'muted small'},'Your browser does the speech recognition; Chrome and Edge send the audio to their speech service. Nothing is recorded by your store.')));
+    return {panel,stop(){st.hands=false;st.cancelled=true;if(st.utt)clearTimeout(st.utt.timer);st.utt=null;try{st.rec&&st.rec.abort()}catch(_){}cancelSpeech()}};
   })();
   VSTOP=voice.stop;
   const sg=h('div',{class:'sugg'},transcript.length?null:IDEAS.map(t=>h('button',{onclick:()=>run(t)},t.length>70?t.slice(0,67)+'…':t)));

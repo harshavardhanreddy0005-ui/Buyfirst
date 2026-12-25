@@ -63,7 +63,7 @@ pre.out{background:#111;border:1px solid var(--line);border-radius:10px;padding:
   .shell{flex-direction:column-reverse}
   nav{width:100%;flex-direction:row;border-right:0;border-top:1px solid var(--line);padding:6px;overflow-x:auto;gap:2px}
   nav button{flex:1;justify-content:center;gap:4px;padding:10px 2px;font-size:12px;white-space:nowrap;min-width:0}nav button.on{box-shadow:inset 0 2px var(--gold)}nav .soon{display:none}
-  main{padding:14px}.who{display:none}.full{display:none}.short{display:inline}.kv{grid-template-columns:1fr}.bubble{max-width:94%}
+  main{padding:14px}header{gap:8px;padding:12px}header .btn{white-space:nowrap;padding:8px 12px;font-size:13px}.who{display:none}.full{display:none}.short{display:inline}.kv{grid-template-columns:1fr}.bubble{max-width:94%}
 }
 </style>
 </head>
@@ -91,6 +91,17 @@ let S=null; // {at,rt,exp,email}
 try{S=JSON.parse(sessionStorage.getItem(SKEY)||'null')}catch(_){}
 // Reuse the store's sign-in if it is still valid. It is never refreshed here, so the store's own session is not disturbed.
 if(!S){try{const b=JSON.parse(localStorage.getItem('bf_sb')||'null');if(b&&b.at&&b.exp>Date.now()+60000){S={at:b.at,rt:'',exp:b.exp,email:''}}}catch(_){}}
+/* Owner access: open the owner dashboard (orders, products, messages, appearance...). Hands over this sign-in if the dashboard has none yet. */
+function ownerAccess(){
+  try{
+    const cur=JSON.parse(localStorage.getItem('bf_sb')||'null');
+    if(!(cur&&cur.at&&cur.exp>Date.now()+60000)&&S&&S.at&&S.exp>Date.now()+60000){
+      const b=S.at.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'),uid=JSON.parse(atob(b+'==='.slice((b.length+3)%4))).sub;
+      if(uid)localStorage.setItem('bf_sb',JSON.stringify({at:S.at,rt:'',exp:S.exp,uid}));
+    }
+  }catch(_){}
+  location.href='../owner/';
+}
 function saveS(){try{sessionStorage.setItem(SKEY,JSON.stringify(S))}catch(_){}}
 async function authReq(grant,body){
   const r=await fetch(SB_URL+'/auth/v1/token?grant_type='+grant,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -132,7 +143,7 @@ function shell(content){
   const pend=ST?ST.approvals.pending.length:0;
   const nav=h('nav',null,NAV.map(([k,l,sh])=>h('button',{class:view===k?'on':'',onclick:()=>{view=k;if(k==='drafts')DR=null;render()}},h('span',{class:'full'},l),h('span',{class:'short'},sh),k==='approvals'&&pend?h('span',{class:'n'},pend):null)),
     h('div',{class:'soon'},'Coming in later phases: Customer Support channels, Marketing, Analytics dashboards, Scheduler.'));
-  const hdr=h('header',null,h('div',{class:'brand'},'Buy',h('b',null,'first'),h('small',null,'AI Business Manager')),h('div',{class:'sp'}),h('div',{class:'who'},(ST&&ST.owner.email)||''),h('button',{class:'btn ghost',onclick:()=>{S=null;saveS();ST=null;DR=null;transcript.length=0;conv=null;render()}},'Sign out'));
+  const hdr=h('header',null,h('div',{class:'brand'},'Buy',h('b',null,'first'),h('small',null,'AI Business Manager')),h('div',{class:'sp'}),h('div',{class:'who'},(ST&&ST.owner.email)||''),h('button',{class:'btn ghost',onclick:ownerAccess},'Owner access'),h('button',{class:'btn ghost',onclick:()=>{S=null;saveS();ST=null;DR=null;transcript.length=0;conv=null;render()}},'Sign out'));
   root.replaceChildren(h('div',{class:'app'},hdr,h('div',{class:'shell'},nav,h('main',null,h('div',{class:'wrap'},content)))))}
 function errorBox(e){return h('div',{class:'card'},h('span',{class:'pill bad'},'Problem'),h('p',null,e&&e.message||'Something went wrong.'),e&&e.retry_after?h('p',{class:'muted small'},'Try again in about '+e.retry_after+' seconds.'):null)}
 
